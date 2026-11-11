@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.0
+- **Several machines**: a control room started with `agentbrain on --share` is a hub that other machines join with `agentbrain join <url> --token <peer-token>`. Each machine sees the others' tasks, recent activity and notes, synced every 15 seconds; everything shared is redacted first, and code never moves through the hub, only Git. Peer tokens are per machine, stored as a hash and revocable (`agentbrain peers add|list|revoke`)
+- **Work on another machine**: `agentbrain delegate "<task>" --agent <machine>:<agent>` sends a task to an agent there. That machine works in its own checkout and pushes a branch; this machine fetches it and reviews it as usual, and the audit names the machine and agent. A machine takes such work only after `agentbrain accept on`. The branch is deleted from the remote once the task is done
+- **Linked tasks**: `agentbrain task link <machine>:<task-id>` makes a task depend on one on another machine; its brief shows that task's objective, status and next step as quoted data
+- **Machines view** in the control room: add a machine (token and join command shown once), revoke one, switch accepting remote work and autopilot on or off; agents on other machines appear in the agent picker, and unavailable ones show why. `agentbrain machines` lists them; `agentbrain machines name <name>` names this one
+- **Model tiers on one platform**: `agentbrain models` sets a lead model and cheaper worker models for Claude Code or Codex; work goes to the cheapest free tier and moves up after two send-backs. `--use` limits a platform to chosen models
+- **Autopilot**: a run that finishes cleanly is a result and goes to review, with its answer kept on the task when nothing changed; hand-on happens only after a failure, crash or timeout and stays on the named worker's platform. `agentbrain autopilot on|off`. Tasks that waited for a free agent are retried
+- **Gating and audit**: `agentbrain gate` holds automated changes for review; `agentbrain audit` shows who wrote, checked and approved everything that landed, and who wrote each line of a file
+- `agentbrain wait <task-id>...` blocks until tasks settle, and waits through a send-back; `delegate --task` keeps the instructions given with it
+- The control room restarts itself on new code and opens by itself the first time
+- Landed commits take their title from the work, without AI credit lines
+- Account-wide usage limits hold every model of that platform until the reset time the CLI reports
+- Dependencies: fast-uri 3.1.9
+
 ## 0.15.0
 - **License**: AgentBrain is now under the Apache License 2.0 with a `NOTICE` file. Redistributions and derivative works must keep the credit to Kathan Somani, the copyright notices and the license, and mark changed files. Versions up to 0.14 stay MIT for copies already obtained
 - **Control room redesign**: a left sidebar (New task, Tasks, Activity, Brain, Git, Connectors, Settings, recent tasks by state, the team and who leads), the main view, and a live rail. Collapse the sidebar to an icon strip and hide the rail with the panel buttons or `[` and `]`; the choice is remembered, and the content widens into the space

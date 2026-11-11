@@ -19,6 +19,8 @@ export interface ProjectState {
   redactPatterns?: string[];
   /** false: a stopped run waits for the developer instead of going to the next agent. */
   autopilot?: boolean;
+  /** The name this machine shows to other machines (`agentbrain machines name`); a peer keeps the name its hub gave it. */
+  machine?: string;
   /** Minutes without activity before a running task counts as stalled (default 10). */
   stallMinutes?: number;
   /** Routing preferences for `agentbrain route`: agent ids, best first / never suggest. */

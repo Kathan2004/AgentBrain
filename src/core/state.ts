@@ -51,6 +51,8 @@ export interface TaskState {
   gated?: { by: string; ref?: string; sha: string; command?: string; at: string };
   /** Decisions on earlier submissions, oldest first. */
   reviews?: ReviewVerdict[];
+  /** Tasks on other machines this one depends on; the brief shows their current state. */
+  links?: { machine: string; task: string }[];
   /** The task this one was split from (set when an agent delegates part of its work). */
   parent?: string;
   /** Who asked for this task: the developer, or the agent that delegated it. */

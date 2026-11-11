@@ -60,10 +60,10 @@ import { claudeHooksInstalled, handleClaudeHook, installClaudeHooks, uninstallCl
 import { computeTally, faultTolerance, getLead, pendingReviews, readReputation, reviewPolicy, reviewSummary, reviewTask, setChecks, setCouncil, setLead, verifyTask } from "../core/review.js";
 import { defaultNotificationSender, watchNotifications } from "../core/notify.js";
 import { snapshot as liveSnapshot } from "../ui/model.js";
-import { readJobs, writeJobs, addPeer, hubLink, joinHub, leaveHub, listPeers, remoteMachines, revokePeer, syncWithHub } from "../core/peers.js";
+import { linkTask, readJobs, writeJobs, addPeer, hubLink, joinHub, leaveHub, listPeers, machineName, remoteMachines, revokePeer, safeName, syncWithHub } from "../core/peers.js";
 
 const USAGE = `
-AgentBrain 0.15 — one console for every coding agent: delegate, review, remember
+AgentBrain 0.16 — one console for every coding agent: delegate, review, remember
 
 Control plane
   agentbrain on [--no-open]               Switch AgentBrain on for this repo, from any terminal or agent:
@@ -74,6 +74,7 @@ Control plane
   agentbrain join <url> --token <peer-token>     Join another machine's shared control room; leave: agentbrain join --leave
   agentbrain leave                        Same as join --leave
   agentbrain machines [--json]            Other machines seen through the hub: last sync and task counts
+  agentbrain machines name [<name>]       Show or set this machine's name (a peer keeps the name its hub gave it)
   agentbrain off                          Stop streaming activity and close the control room
   agentbrain permissions [all | ask]      all: agents AgentBrain starts never ask for approval (incl. Copilot in VS Code)
   agentbrain autopilot [on | off]         on: a run that fails or times out goes to the next agent on its platform; off: it waits for you
@@ -140,6 +141,10 @@ Tasks
   agentbrain task create <objective> --worktree
                                           Same, in its own Git worktree (parallel agents never collide)
   agentbrain task use <task-id>           Make a task active
+  agentbrain task link <machine>:<task-id> [--task <id>]
+                                          Depend on a task on another machine; the brief shows its state
+  agentbrain task unlink <machine>:<task-id> [--task <id>]
+                                          Remove that link
   agentbrain worktree add [task-id]       Give a task its own worktree (.agentbrain/worktrees/<id>)
   agentbrain worktree remove [task-id] [--force]
                                           Remove it; the agentbrain/<id> branch is kept
@@ -1069,6 +1074,13 @@ async function join(url?: string): Promise<void> {
   console.log(`✓ Joined ${hubLink(cwd)!.url}; pulled ${pulled} other machine${pulled === 1 ? "" : "s"}. The control room keeps syncing while it runs.`);
 }
 
+function machineNameCommand(name?: string): void {
+  const cwd = root();
+  if (!name) return console.log(machineName(cwd));
+  saveProject(cwd, { ...getProject(cwd), machine: safeName(name) });
+  console.log(`✓ This machine is called ${machineName(cwd)}`);
+}
+
 function machines(): void {
   const list = remoteMachines(root()).map((m) => {
     const counts: Record<string, number> = {};
@@ -1417,6 +1429,11 @@ async function main(): Promise<void> {
     if (!rest[0]) throw new Error("Usage: agentbrain task use <task-id>");
     const task = useTask(root(), rest[0]);
     console.log(`✓ Active task: ${task.id} — ${task.objective}`);
+  } else if (command === "task" && (subcommand === "link" || subcommand === "unlink")) {
+    if (!rest[0]) throw new Error(`Usage: agentbrain task ${subcommand} <machine>:<task-id> [--task <id>]`);
+    const cwd = root();
+    const task = linkTask(cwd, resolveTaskId(cwd, flags.task, callerId(), process.cwd()), rest[0], subcommand === "unlink");
+    console.log(`✓ ${task.id}: ${subcommand === "link" ? "linked to" : "unlinked from"} ${rest[0]}`);
   } else if (command === "task" && subcommand === "list") {
     const cwd = root();
     if (flags.json) {
@@ -1562,6 +1579,8 @@ async function main(): Promise<void> {
   } else if (command === "leave") {
     flags.leave = true;
     await join();
+  } else if (command === "machines" && subcommand === "name") {
+    machineNameCommand(rest[0]);
   } else if (command === "machines") {
     machines();
   } else if (command === "off") {

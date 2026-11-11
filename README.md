@@ -370,12 +370,15 @@ agentbrain peers add laptop              # prints laptop's token once; stored on
 agentbrain join http://hub:4747 --token <peer-token>   # on the other machine
 agentbrain peers list | revoke laptop    # revoking cuts the machine off at once
 agentbrain machines [--json]             # the other machines, their tasks and when they last synced
+agentbrain machines name [<name>]        # show or set this machine's name (default: the hub's name, else the hostname)
 agentbrain leave                         # stop syncing with the hub (same as join --leave)
+agentbrain task link laptop:<task-id> [--task <id>]   # depend on a task on another machine
+agentbrain task unlink laptop:<task-id>
 ```
 
 A peer goes by the name it was added under (`laptop` above), which it learns from the hub on its first sync; nothing needs setting on the peer itself.
 
-Peers push their tasks, recent activity and kept vault notes to the hub and pull everyone else's every 15 seconds; the control room's Machines view shows them, with agents labelled `machine:agent`. Code never moves through the hub, only Git, and everything shared is redacted first.
+Peers push their tasks, recent activity and kept vault notes to the hub and pull everyone else's every 15 seconds; the control room's Machines view shows them, with agents labelled `machine:agent`. A linked task's brief shows the other machine's task (objective, status, next action) and the titles of up to 5 of its notes as quoted data, or "not seen in the last sync". Code never moves through the hub, only Git, and everything shared is redacted first.
 
 Run an agent on another machine with `agentbrain delegate "<task>" --agent <machine>:<agent>` (or pick `machine: agent` in the control room). The other machine works in its own checkout, pushes a branch to the shared `origin`, and this machine fetches it and reviews it like any other result. The task is reviewed and merged only here; the other machine closes its copy without merging. Both machines need the same `origin`, and your commit must be pushed first.
 

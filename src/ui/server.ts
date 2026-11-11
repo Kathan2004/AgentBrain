@@ -1,3 +1,4 @@
+import os from "node:os";
 import { diskEditRecorder } from "../core/diskedits.js";
 import { focusReviewers, setFocus } from "../core/focus.js";
 import { auditFile, auditTrail, formatAudit, formatFileAudit } from "../core/audit.js";
@@ -15,7 +16,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { requestStop, sendToSession } from "../core/headless.js";
 import { updateTask } from "../core/actions.js";
 import { taskTimeline } from "../core/timeline.js";
-import { findSession, getProject, getTask, listTasks } from "../core/store.js";
+import { findSession, getProject, getTask, listTasks, saveProject } from "../core/store.js";
 import { readNote, vaultGraph, writeVault } from "../core/vault.js";
 import { snapshot, taskChanges, taskDiff, transcriptTail, watchProject, type LiveTask } from "./model.js";
 import { codeRebuilt, restartUiDaemon } from "./daemon.js";
@@ -31,7 +32,7 @@ import { claudeBinary, codexBinary, delegate, setDefaultWorker } from "../core/d
 import { printAgent, runChat } from "../core/printrun.js";
 import { openUrl } from "../core/platform.js";
 import { collectResults, pruneRemoteBranches, serveJobs } from "../core/remote.js";
-import { hubExchange, hubLink, listPeers, localMachineData, peerForToken, remoteMachines, syncWithHub } from "../core/peers.js";
+import { addPeer, hubExchange, readJobs, revokePeer, writeJobs, hubLink, listPeers, localMachineData, peerForToken, remoteMachines, syncWithHub } from "../core/peers.js";
 import { connectConnector, detectConnectors, disconnectConnector } from "../core/connectors.js";
 
 /** Each chat message runs a fresh agent, so the conversation so far rides along with the new message. */
@@ -60,6 +61,12 @@ function html(response: ServerResponse): void {
 function outsideRoot(root: string, file: string): boolean {
   const rel = path.relative(root, path.resolve(root, file));
   return rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel);
+}
+
+/** Where another machine reaches this control room: the first address on a real network. */
+function lanAddress(port: number): string | null {
+  const found = Object.values(os.networkInterfaces()).flat().find((a) => a && a.family === "IPv4" && !a.internal);
+  return found ? `http://${found.address}:${port}` : null;
 }
 
 function readBody(request: IncomingMessage, limit = 1_000_000): Promise<string> {
@@ -241,7 +248,16 @@ export async function startUiServer(
       }
       if (url.pathname === "/api/machines" && request.method === "GET") {
         const lastSync = remoteMachines(root);
-        return json(response, { self: localMachineData(root).machine, shared: Boolean(options.share), hub: hubLink(root)?.url ?? null, peers: listPeers(root).map((p) => ({ name: p.name, createdAt: p.createdAt, lastSeen: p.lastSeen })), machines: lastSync });
+        return json(response, { self: localMachineData(root).machine, shared: Boolean(options.share), hub: hubLink(root)?.url ?? null, peers: listPeers(root).map((p) => ({ name: p.name, createdAt: p.createdAt, lastSeen: p.lastSeen })), machines: lastSync, address: options.share ? lanAddress(actualPort) : null, accept: readJobs(root).accept, autopilot: getProject(root).autopilot !== false });
+      }
+      if (url.pathname === "/api/peers/add" && request.method === "POST") {
+        const body = JSON.parse(await readBody(request)) as { name?: string };
+        const { peer, token } = addPeer(root, String(body.name ?? "").trim());
+        return json(response, { name: peer.name, token });
+      }
+      if (url.pathname === "/api/peers/revoke" && request.method === "POST") {
+        const body = JSON.parse(await readBody(request)) as { name?: string };
+        return json(response, { ok: revokePeer(root, String(body.name ?? "")) });
       }
       if (url.pathname === "/api/git" && request.method === "GET") return json(response, await gitGraph(root));
       if (url.pathname === "/api/git/fetch" && request.method === "POST") return json(response, await gitFetch(root));
@@ -311,7 +327,7 @@ export async function startUiServer(
       if (request.method === "POST" && url.pathname === "/api/settings") {
         const body = JSON.parse(await readBody(request)) as {
           worker?: string; checks?: string[]; permissions?: string;
-          autoApprove?: string[]; protect?: string[]; focus?: { agent: string; area: string; paths?: string[] }[];
+          accept?: boolean; autopilot?: boolean; autoApprove?: string[]; protect?: string[]; focus?: { agent: string; area: string; paths?: string[] }[];
           models?: Record<string, { lead?: string; workers: { name: string; model: string }[]; use?: string[] }>;
         };
         // Validate every platform's tiers before saving any of them.
@@ -321,6 +337,8 @@ export async function startUiServer(
           const result = setPermissionMode(root, body.permissions);
           if (result.warning) return json(response, { ok: true, warning: result.warning });
         }
+        if (typeof body.accept === "boolean") writeJobs(root, { ...readJobs(root), accept: body.accept });
+        if (typeof body.autopilot === "boolean") saveProject(root, { ...getProject(root), autopilot: body.autopilot });
         if (body.checks) setChecks(root, body.checks.map((c) => c.trim()).filter(Boolean));
         if (body.autoApprove || body.protect) {
           setReviewRules(root, {

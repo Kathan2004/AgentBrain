@@ -36,3 +36,14 @@ describe("the live rail and narrow layouts", () => {
     expect(PAGE).toContain(".prtabs>*{white-space:nowrap");
   });
 });
+
+describe("managing machines", () => {
+  it("has the add form, once-only token, two-click revoke and the two switches", () => {
+    expect(PAGE).toContain("Add machine");
+    expect(PAGE).toContain("Shown only once");
+    expect(PAGE).toContain("agentbrain join ");
+    expect(PAGE).toContain("Click again to revoke");
+    expect(PAGE).toContain("Let other machines start agents here");
+    expect(PAGE).toContain("A run that fails or times out goes to the next agent on its platform");
+  });
+});

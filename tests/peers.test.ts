@@ -7,8 +7,9 @@ import { createTask, updateTask } from "../src/core/actions.js";
 import { delegate } from "../src/core/delegate.js";
 import { collectResults, pruneRemoteBranches, serveJobs } from "../src/core/remote.js";
 import { pendingReviews } from "../src/core/review.js";
-import { addPeer, hubLink, joinHub, listPeers, localMachineData, machineName, readJobs, writeJobs, remoteMachines, revokePeer, syncWithHub } from "../src/core/peers.js";
-import { getTask, initStore } from "../src/core/store.js";
+import { sharedContext } from "../src/core/context.js";
+import { addPeer, linkTask, hubLink, joinHub, listPeers, localMachineData, machineName, readJobs, writeJobs, remoteMachines, revokePeer, safeName, syncWithHub } from "../src/core/peers.js";
+import { getProject, getTask, initStore, saveProject } from "../src/core/store.js";
 import { startUiServer } from "../src/ui/server.js";
 import { tempRepo } from "./helpers.js";
 
@@ -33,6 +34,19 @@ describe("peers", () => {
       await expect(syncWithHub(peer)).rejects.toThrow(/rejected/);
       expect(remoteMachines(hub)).toEqual([]);
     } finally { await server.close(); }
+  });
+
+  it("uses the machine name chosen in the project, and rejects invalid names", () => {
+    const root = tempRepo("ab-name-"); initStore(root);
+    const saved = process.env.AGENTBRAIN_MACHINE;
+    delete process.env.AGENTBRAIN_MACHINE;
+    try {
+      saveProject(root, { ...getProject(root), machine: "studio" });
+      expect(machineName(root)).toBe("studio");
+      expect(() => safeName("../x")).toThrow(/Invalid machine name/);
+    } finally {
+      if (saved !== undefined) process.env.AGENTBRAIN_MACHINE = saved;
+    }
   });
 
   it("takes its machine name from the hub, without AGENTBRAIN_MACHINE", async () => {
@@ -119,4 +133,28 @@ describe("remote work", () => {
       expect(readJobs(hub).out[0].branch).toBeUndefined();
     } finally { await server.close(); }
   }, 30_000);
+});
+
+describe("linked tasks", () => {
+  it("shows a linked remote task in the brief, says when it is unseen, and validates links", async () => {
+    const hub = tempRepo("ab-link-"); initStore(hub);
+    const { token } = addPeer(hub, "laptop");
+    const server = await startUiServer(hub, { port: 0, share: true });
+    const peer = tempRepo("ab-link-peer-"); initStore(peer); const remote = createTask(peer, "Build the remote half");
+    try {
+      joinHub(peer, server.url.split("#")[0], token);
+      await syncWithHub(peer);
+    } finally { await server.close(); }
+    const task = createTask(hub, "Local half");
+    linkTask(hub, task.id, `laptop:${remote.id}`);
+    linkTask(hub, task.id, "ghost:t1");
+    const brief = sharedContext(hub, { taskId: task.id });
+    expect(brief).toContain("Linked work on other machines");
+    expect(brief).toContain("Build the remote half");
+    expect(brief).toContain("status \"idle\"");
+    expect(brief).toContain("ghost:t1: not seen in the last sync");
+    expect(() => linkTask(hub, task.id, "../x:t")).toThrow();
+    expect(() => linkTask(hub, task.id, `laptop:${remote.id}`)).toThrow(/already/);
+    expect(linkTask(hub, task.id, "ghost:t1", true).links).toHaveLength(1);
+  });
 });

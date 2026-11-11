@@ -4,9 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { readActivity, type ActivityEvent } from "./activity.js";
 import { listWorkers } from "./delegate.js";
-import { brainDir } from "./paths.js";
+import { assertSafeId, brainDir } from "./paths.js";
 import { compilePatterns, redact } from "./redact.js";
-import { getProject, listTasks, readJson, writeJson } from "./store.js";
+import { getProject, getTask, listTasks, saveTask, readJson, writeJson } from "./store.js";
+import type { TaskState } from "./state.js";
 import { readNote, vaultGraph } from "./vault.js";
 
 /**
@@ -43,15 +44,33 @@ const hubFile = (root: string) => path.join(brainDir(root), "hub.json");
 const remoteDir = (root: string) => path.join(brainDir(root), "remote");
 const hash = (token: string) => createHash("sha256").update(token).digest();
 
-/** AGENTBRAIN_MACHINE if set, else the name the hub knows this peer by (given root), else the hostname. */
+/** AGENTBRAIN_MACHINE if set, else the name the hub knows this peer by (jobs are addressed to it), else the chosen name, else the hostname. */
 export function machineName(root?: string): string {
-  const name = process.env.AGENTBRAIN_MACHINE || (root && hubLink(root)?.name) || os.hostname();
+  const name = process.env.AGENTBRAIN_MACHINE || (root && hubLink(root)?.name) || (root && chosenMachine(root)) || os.hostname();
   return name.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.]+/, "").slice(0, 40) || "machine";
 }
 
-function safeName(name: string): string {
+function chosenMachine(root: string): string | undefined {
+  try { return getProject(root).machine; } catch { return undefined; }
+}
+
+export function safeName(name: string): string {
   if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}$/.test(name)) throw new Error(`Invalid machine name "${name}". Use letters, digits, ".", "_" or "-" (40 characters at most).`);
   return name;
+}
+
+/** Adds or removes a link from `taskId` to a task on another machine ("machine:task"). */
+export function linkTask(root: string, taskId: string, spec: string, remove = false): TaskState {
+  const i = spec.indexOf(":");
+  if (i < 0) throw new Error('Use <machine>:<task-id>, for example "laptop:task-123".');
+  const link = { machine: safeName(spec.slice(0, i)), task: assertSafeId(spec.slice(i + 1)) };
+  const task = getTask(root, taskId);
+  const links = task.links ?? [];
+  const same = (l: { machine: string; task: string }) => l.machine === link.machine && l.task === link.task;
+  if (remove ? !links.some(same) : links.some(same)) throw new Error(remove ? `${spec} is not linked to ${task.id}.` : `${spec} is already linked to ${task.id}.`);
+  task.links = remove ? links.filter((l) => !same(l)) : [...links, link];
+  saveTask(root, task);
+  return task;
 }
 
 export function listPeers(root: string): Peer[] {

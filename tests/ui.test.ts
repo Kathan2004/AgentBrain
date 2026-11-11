@@ -183,3 +183,29 @@ describe("codeRebuilt", () => {
     expect(codeRebuilt(100, { mtimeMs: 200, size: 50 }, { mtimeMs: 300, size: 50 })).toBe(false);
   });
 });
+
+describe("peer management", () => {
+  it("adds and revokes a machine behind the UI token", async () => {
+    const repo = tempRepo();
+    initStore(repo);
+    const server = await startUiServer(repo, { port: 0 });
+    try {
+      const url = new URL(server.url);
+      const base = `http://127.0.0.1:${url.port}`;
+      const headers = { "x-agentbrain-token": url.hash.slice("#token=".length) };
+      const send = (route: string, name: string, h: Record<string, string> = headers) => request(base, route, { method: "POST", headers: h, body: JSON.stringify({ name }) });
+      expect((await send("/api/peers/add", "laptop", {})).status).toBe(403);
+      expect((await send("/api/peers/add", "bad name!")).status).toBe(400);
+      const added = await (await send("/api/peers/add", "laptop")).json() as { name: string; token: string };
+      expect(added.name).toBe("laptop");
+      expect(added.token.length).toBeGreaterThan(20);
+      const peers = async () => (await (await request(base, "/api/machines", { headers })).json() as { peers: { name: string }[] }).peers;
+      expect((await peers()).map((p) => p.name)).toEqual(["laptop"]);
+      expect((await send("/api/peers/revoke", "laptop", {})).status).toBe(403);
+      expect(await (await send("/api/peers/revoke", "laptop")).json()).toEqual({ ok: true });
+      expect(await peers()).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+});
